@@ -135,9 +135,8 @@ class ModuleMain(PluginModuleBase):
         arg["profiles_json"] = json.dumps(arg["profiles"], ensure_ascii=False)
         arg["cookie_statuses"] = np_module.cookie_statuses(self._db_path(), self._cookie_dir(), accounts, self._renew_days()) if np_module else []
         if sub == "result":
-            arg["runs"] = np_module.recent_runs(self._db_path(), 50) if np_module else []
-            profile_order = [item.get("user_id") for item in arg["profiles"] if item.get("user_id")]
-            arg["run_account_tabs"] = np_module.recent_run_account_tabs(self._db_path(), 50, profile_order) if np_module else []
+            # 첫 탭은 하루 한 줄 누적 포인트만. 실행 기록(전체) 탭은 열 때 run_account_tabs 명령으로 조회한다.
+            arg["daily_points"] = np_module.daily_point_summary(self._db_path()) if np_module else []
         return render_template(f"{P.package_name}_{self.name}_{sub}.html", arg=arg)
 
     def process_command(self, command, arg1, arg2, arg3, req):
@@ -156,6 +155,17 @@ class ModuleMain(PluginModuleBase):
                     return jsonify(warning)
                 run_id = int(str(arg1 or "0").strip() or "0")
                 return jsonify({"ret": "success", "data": self._np().run_details(self._db_path(), run_id)})
+            if command == "day_details":
+                warning = self._source_dependency_warning()
+                if warning:
+                    return jsonify(warning)
+                return jsonify({"ret": "success", "data": self._np().day_point_details(self._db_path(), arg1)})
+            if command == "run_account_tabs":
+                warning = self._source_dependency_warning()
+                if warning:
+                    return jsonify(warning)
+                profile_order = [item.get("user_id") for item in self._profiles() if item.get("user_id")]
+                return jsonify({"ret": "success", "data": self._np().recent_run_account_tabs(self._db_path(), 50, profile_order)})
             if command == "cookie_status":
                 warning = self._source_dependency_warning()
                 if warning:

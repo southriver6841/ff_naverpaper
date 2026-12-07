@@ -114,3 +114,28 @@ def test_cookie_renew_setting_passed_to_run(mod_main, monkeypatch, tmp_path):
     m._run_now()
 
     assert captured["config"].cookie_renew_days == 10
+
+
+def test_result_commands_daily_and_lazy_history(mod_main, monkeypatch, tmp_path):
+    """일별 상세와 '전체' 탭은 명령으로 조회된다."""
+    module, _ = mod_main
+    m = module.ModuleMain.__new__(module.ModuleMain)
+    np = module._load_source_module()
+    db_path = str(tmp_path / "x.db")
+    monkeypatch.setattr(m, "_db_path", lambda: db_path, raising=False)
+    monkeypatch.setattr(m, "_profiles", lambda *a, **k: [{"user_id": "a"}], raising=False)
+    db = np.Database(db_path)
+    db.create_all()
+    from datetime import datetime
+    with db.get_session() as s:
+        h = np.RunHistory(started_at=datetime(2026, 12, 6, 9, 0), status="completed", estimated_points=4)
+        s.add(h)
+        s.flush()
+        s.add(np.RunAccountSummary(run_id=h.id, user_id="a", estimated_points=4))
+
+    day = m.process_command("day_details", "2026-12-06", None, None, None)
+    assert day["ret"] == "success" and day["data"]["points"] == 4
+
+    tabs = m.process_command("run_account_tabs", None, None, None, None)
+    assert tabs["ret"] == "success"
+    assert tabs["data"][0]["user_id"] == "a"

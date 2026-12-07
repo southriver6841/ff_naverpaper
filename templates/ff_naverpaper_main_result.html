@@ -9,60 +9,141 @@
 {{ macros.m_row_start('5') }}
 {{ macros.m_row_end() }}
 
-<div class="card mb-3">
-  <div class="card-header">최근 실행</div>
-  <div class="card-body">
-    {% if arg.get('run_account_tabs') %}
-      <nav>
-        {{ macros.m_tab_head_start() }}
-        {% for tab in arg['run_account_tabs'] %}
-          {{ macros.m_tab_head('recent_account_' ~ loop.index0, tab.user_id, loop.first) }}
+<ul class="nav nav-tabs" id="np_result_tabs" role="tablist">
+  <li class="nav-item"><a class="nav-link active" id="np_daily_tab" data-toggle="tab" href="#np_daily" role="tab">일별</a></li>
+  <li class="nav-item"><a class="nav-link" id="np_all_tab" data-toggle="tab" href="#np_all" role="tab">전체</a></li>
+</ul>
+
+<div class="tab-content pt-3">
+  <div class="tab-pane fade show active" id="np_daily" role="tabpanel">
+    <div class="table-responsive">
+      <table class="table table-sm table-hover mb-0">
+        <thead>
+          <tr>
+            <th style="width:50%">날짜</th>
+            <th style="width:50%" class="text-right">누적 포인트</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for day in arg.get('daily_points') or [] %}
+          <tr class="np-day-row" data-date="{{ day.date }}" style="cursor:pointer">
+            <td>
+              <span class="np-day-caret">▸</span> {{ day.date }}
+              {% if day.error_count and not day.visited %}<span class="badge badge-danger ml-1" title="오류 {{ day.error_count }}건">오류</span>{% endif %}
+            </td>
+            <td class="text-right font-weight-bold">{{ "{:,}".format(day.points or 0) }} P</td>
+          </tr>
+          <tr class="np-day-detail" data-date="{{ day.date }}" style="display:none">
+            <td colspan="2" class="bg-light"><div class="np-day-body text-muted p-2">불러오는 중…</div></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="2" class="text-muted text-center p-3">아직 실행 기록이 없습니다.</td></tr>
         {% endfor %}
-        {{ macros.m_tab_head_end() }}
-      </nav>
-      <div class="tab-content" id="nav-tabContent">
-        {% for tab in arg['run_account_tabs'] %}
-          {{ macros.m_tab_content_start('recent_account_' ~ loop.index0, loop.first) }}
-          <div class="table-responsive">
-            <table class="table table-sm table-hover mb-0">
-              <thead>
-                <tr>
-                  <th style="width:8%">ID</th>
-                  <th style="width:18%">시작</th>
-                  <th style="width:18%">종료</th>
-                  <th style="width:10%">대상</th>
-                  <th style="width:10%">스킵</th>
-                  <th style="width:10%">방문</th>
-                  <th style="width:10%">포인트</th>
-                </tr>
-              </thead>
-              <tbody>
-              {% for row in tab.runs %}
-                <tr>
-                  <td>{{ row.id }}</td>
-                  <td>{{ row.started_at }}</td>
-                  <td>{{ row.finished_at }}</td>
-                  <td>{{ row.target_url_count or row.collected_url_count }}</td>
-                  <td>{{ row.skipped_url_count }}</td>
-                  <td>{{ row.visited_url_count }}</td>
-                  <td>{{ row.estimated_points }}</td>
-                </tr>
-              {% else %}
-                <tr><td colspan="7" class="text-muted text-center p-3">이 계정의 실행 기록이 없습니다.</td></tr>
-              {% endfor %}
-              </tbody>
-            </table>
-          </div>
-          {{ macros.m_tab_content_end() }}
-        {% endfor %}
-      </div>
-    {% else %}
-      <div class="text-muted text-center p-3">아직 실행 기록이 없습니다.</div>
-    {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="tab-pane fade" id="np_all" role="tabpanel">
+    <div id="np_all_body" class="text-muted text-center p-3">탭을 열면 조회합니다.</div>
   </div>
 </div>
 
 <script type="text/javascript">
+function npEsc(v) {
+  return $('<div>').text(v == null ? '' : String(v)).html();
+}
+function npNum(v) {
+  return (parseInt(v, 10) || 0).toLocaleString();
+}
+var NP_STATUS = {visited: '방문', skipped: '스킵', unavailable: '불가', no_url: '대상 없음', error: '오류', login_error: '로그인 오류'};
+
+function npRenderDay(d) {
+  var html = '';
+  html += '<div class="font-weight-bold mb-2">' + npEsc(d.date) + ' 누적 ' + npNum(d.points) + ' P</div>';
+  html += '<table class="table table-sm table-bordered bg-white mb-3"><thead><tr>'
+       + '<th>시작</th><th>계정</th><th class="text-right">방문</th><th class="text-right">스킵</th><th class="text-right">포인트</th><th>상태</th></tr></thead><tbody>';
+  (d.accounts || []).forEach(function(a) {
+    html += '<tr><td>' + npEsc((a.started_at || '').substr(11, 5)) + '</td><td>' + npEsc(a.user_id) + '</td>'
+         + '<td class="text-right">' + npNum(a.visited_url_count) + '</td><td class="text-right">' + npNum(a.skipped_url_count) + '</td>'
+         + '<td class="text-right font-weight-bold">' + npNum(a.estimated_points) + '</td><td>' + npEsc(a.status) + '</td></tr>';
+  });
+  html += '</tbody></table>';
+  var items = d.items || [];
+  html += '<div class="mb-1">처리한 항목 ' + items.length + '건</div>';
+  if (items.length) {
+    html += '<table class="table table-sm table-bordered bg-white mb-0"><thead><tr>'
+         + '<th style="width:8%">시각</th><th style="width:12%">계정</th><th style="width:10%">결과</th><th>링크 / 메시지</th></tr></thead><tbody>';
+    items.forEach(function(it) {
+      var st = NP_STATUS[it.status] || it.status;
+      var cls = (it.status === 'error' || it.status === 'login_error') ? 'text-danger' : (it.status === 'visited' ? 'text-success' : 'text-muted');
+      var link = it.url ? '<a href="' + npEsc(it.url) + '" target="_blank" rel="noopener">' + npEsc(it.url) + '</a>' : '';
+      var msg = it.message ? '<div class="small text-muted">' + npEsc(it.message) + '</div>' : '';
+      html += '<tr><td>' + npEsc((it.created_at || '').substr(11, 5)) + '</td><td>' + npEsc(it.user_id) + '</td>'
+           + '<td class="' + cls + '">' + npEsc(st) + '</td><td style="word-break:break-all">' + link + msg + '</td></tr>';
+    });
+    html += '</tbody></table>';
+  }
+  return html;
+}
+
+$("body").on('click', '.np-day-row', function() {
+  var date = $(this).data('date');
+  var $row = $(this);
+  var $detail = $('.np-day-detail[data-date="' + date + '"]');
+  if ($detail.is(':visible')) {
+    $detail.hide();
+    $row.find('.np-day-caret').text('▸');
+    return;
+  }
+  $detail.show();
+  $row.find('.np-day-caret').text('▾');
+  if ($detail.data('loaded')) return;
+  globalSendCommand('day_details', date, null, null, function(ret) {
+    if (!ret || ret.ret !== 'success') {
+      $detail.find('.np-day-body').text((ret && ret.msg) || '조회 실패');
+      return;
+    }
+    $detail.data('loaded', true);
+    $detail.find('.np-day-body').removeClass('text-muted').html(npRenderDay(ret.data || {}));
+  });
+});
+
+function npRenderAll(tabs) {
+  if (!tabs || !tabs.length) return '<div class="text-muted text-center p-3">아직 실행 기록이 없습니다.</div>';
+  var head = '<ul class="nav nav-pills mb-2">', body = '<div class="tab-content">';
+  tabs.forEach(function(tab, i) {
+    var id = 'np_acc_' + i;
+    head += '<li class="nav-item"><a class="nav-link' + (i === 0 ? ' active' : '') + '" data-toggle="tab" href="#' + id + '">' + npEsc(tab.user_id) + '</a></li>';
+    var rows = '';
+    (tab.runs || []).forEach(function(r) {
+      rows += '<tr><td>' + npEsc(r.id) + '</td><td>' + npEsc(r.started_at) + '</td><td>' + npEsc(r.finished_at) + '</td>'
+           + '<td>' + npNum(r.target_url_count || r.collected_url_count) + '</td><td>' + npNum(r.skipped_url_count) + '</td>'
+           + '<td>' + npNum(r.visited_url_count) + '</td><td>' + npNum(r.estimated_points) + '</td></tr>';
+    });
+    if (!rows) rows = '<tr><td colspan="7" class="text-muted text-center p-3">이 계정의 실행 기록이 없습니다.</td></tr>';
+    body += '<div class="tab-pane fade' + (i === 0 ? ' show active' : '') + '" id="' + id + '"><div class="table-responsive">'
+         + '<table class="table table-sm table-hover mb-0"><thead><tr>'
+         + '<th style="width:8%">ID</th><th style="width:18%">시작</th><th style="width:18%">종료</th><th style="width:10%">대상</th>'
+         + '<th style="width:10%">스킵</th><th style="width:10%">방문</th><th style="width:10%">포인트</th></tr></thead><tbody>'
+         + rows + '</tbody></table></div></div>';
+  });
+  return head + '</ul>' + body + '</div>';
+}
+
+$('#np_all_tab').on('shown.bs.tab', function() {
+  var $body = $('#np_all_body');
+  if ($body.data('loaded')) return;
+  $body.text('불러오는 중…');
+  globalSendCommand('run_account_tabs', null, null, null, function(ret) {
+    if (!ret || ret.ret !== 'success') {
+      $body.text((ret && ret.msg) || '조회 실패');
+      return;
+    }
+    $body.data('loaded', true).removeClass('text-muted text-center p-3').html(npRenderAll(ret.data));
+  });
+});
+
 $("body").on('click', '#refresh_btn', function(e) {
   e.preventDefault();
   location.reload();

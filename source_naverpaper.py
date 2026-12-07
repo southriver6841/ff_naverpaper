@@ -3459,6 +3459,98 @@ def recent_run_account_tabs(db_path: str, limit: int = 30, profile_order: Option
         return [tabs[user_id] for user_id in order]
 
 
+ERROR_DETAIL_STATUSES = ("error", "login_error")
+
+
+def daily_point_summary(db_path: str, limit_days: int = 60):
+    """하루에 한 줄: 그날 시작한 실행들의 누적 포인트(최신 날짜 먼저)."""
+    db = Database(db_path)
+    db.create_all()
+    with db.get_session() as session:
+        histories = session.query(RunHistory).order_by(RunHistory.started_at.desc()).all()
+        days = {}
+        order = []
+        run_day = {}
+        for row in histories:
+            if not row.started_at:
+                continue
+            day = row.started_at.strftime("%Y-%m-%d")
+            if day not in days:
+                if len(order) >= limit_days:
+                    continue
+                days[day] = {"date": day, "points": 0, "run_count": 0, "visited": 0, "error_count": 0}
+                order.append(day)
+            days[day]["points"] += int(row.estimated_points or 0)
+            days[day]["run_count"] += 1
+            days[day]["visited"] += int(row.visited_url_count or 0)
+            run_day[row.id] = day
+        if run_day:
+            errors = (
+                session.query(RunDetail.run_id)
+                .filter(RunDetail.run_id.in_(list(run_day.keys())), RunDetail.status.in_(ERROR_DETAIL_STATUSES))
+                .all()
+            )
+            for (run_id,) in errors:
+                days[run_day[run_id]]["error_count"] += 1
+        return [days[day] for day in order]
+
+
+def day_point_details(db_path: str, day: str):
+    """그날 실행별·계정별 포인트와 처리한 항목 목록."""
+    empty = {"date": day, "points": 0, "accounts": [], "items": []}
+    try:
+        start = datetime.strptime(str(day or "").strip(), "%Y-%m-%d")
+    except ValueError:
+        return empty
+    end = start + timedelta(days=1)
+    db = Database(db_path)
+    db.create_all()
+    with db.get_session() as session:
+        histories = (
+            session.query(RunHistory)
+            .filter(RunHistory.started_at >= start, RunHistory.started_at < end)
+            .order_by(RunHistory.started_at.asc(), RunHistory.id.asc())
+            .all()
+        )
+        if not histories:
+            return empty
+        run_ids = [row.id for row in histories]
+        summaries = (
+            session.query(RunAccountSummary)
+            .filter(RunAccountSummary.run_id.in_(run_ids))
+            .order_by(RunAccountSummary.id.asc())
+            .all()
+        )
+        by_run = {}
+        for summary in summaries:
+            by_run.setdefault(summary.run_id, []).append(summary)
+        accounts = []
+        for history in histories:
+            base = _history_to_dict(history)
+            rows = by_run.get(history.id)
+            if not rows:
+                base["user_id"] = "전체"
+                base["run_id"] = history.id
+                accounts.append(base)
+                continue
+            for summary in rows:
+                item = _account_summary_to_dict(summary)
+                item.update({"started_at": base["started_at"], "finished_at": base["finished_at"], "status": base["status"]})
+                accounts.append(item)
+        details = (
+            session.query(RunDetail)
+            .filter(RunDetail.run_id.in_(run_ids))
+            .order_by(RunDetail.id.asc())
+            .all()
+        )
+        return {
+            "date": start.strftime("%Y-%m-%d"),
+            "points": sum(int(row.estimated_points or 0) for row in histories),
+            "accounts": accounts,
+            "items": [_detail_to_dict(row) for row in details],
+        }
+
+
 def run_details(db_path: str, run_id: int):
     db = Database(db_path)
     db.create_all()

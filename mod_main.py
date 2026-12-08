@@ -328,7 +328,35 @@ class ModuleMain(PluginModuleBase):
         with self.collection_lock:
             self.collection_running = False
 
+    def _ensure_runtime_dependencies(self):
+        """FFBootUp 은 FF 컨테이너를 지우고 새로 만들어서 컨테이너 안에 깐 playwright·chromium 이 사라진다.
+        실행할 때마다 확인해서 없으면 스스로 다시 설치한다(설치 실패 시에도 실행은 이어가고 오류로 기록된다)."""
+        installed = []
+        for item in self.PYTHON_PACKAGES:
+            if item["key"] not in self.SOURCE_DEPENDENCY_KEYS or self._is_dependency_installed(item["key"]):
+                continue
+            P.logger.warning(f"[NaverPaper] {item['key']} missing; installing before run")
+            proc = subprocess.run([sys.executable, "-m", "pip", "install", item["spec"]], capture_output=True, text=True, timeout=900)
+            if proc.returncode != 0:
+                P.logger.error(f"[NaverPaper] pip install {item['spec']} failed: {(proc.stderr or proc.stdout or '')[-1000:]}")
+                continue
+            installed.append(item["key"])
+        if installed:
+            import importlib
+            importlib.invalidate_caches()
+        if not self._is_dependency_installed("chromium"):
+            P.logger.warning("[NaverPaper] Playwright Chromium missing; installing before run")
+            proc = subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"], capture_output=True, text=True, timeout=1800)
+            if proc.returncode != 0:
+                P.logger.error(f"[NaverPaper] playwright install chromium failed: {(proc.stderr or proc.stdout or '')[-1000:]}")
+            else:
+                installed.append("chromium")
+        if installed:
+            P.logger.info(f"[NaverPaper] reinstalled: {', '.join(installed)}")
+        return installed
+
     def _run_now(self):
+        self._ensure_runtime_dependencies()
         np_module = self._np()
         self._ensure_dirs()
         accounts = self._accounts()

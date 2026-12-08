@@ -192,3 +192,26 @@ def test_run_skips_install_when_everything_present(mod_main, monkeypatch, tmp_pa
     m._run_now()
 
     assert commands == []
+
+
+def test_install_timeout_does_not_abort_run(mod_main, monkeypatch, tmp_path):
+    """NAS 부하로 chromium 설치가 제한 시간을 넘겨도(12-08 실측 36분) 실행은 이어간다."""
+    module, _ = mod_main
+    m = module.ModuleMain.__new__(module.ModuleMain)
+    np = module._load_source_module()
+
+    def fake_run(cmd, **kwargs):
+        raise module.subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+
+    monkeypatch.setattr(m, "_is_dependency_installed", lambda key: key != "chromium", raising=False)
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    monkeypatch.setattr(m, "_accounts", lambda *a, **k: [np.AccountConfig(user_id="u", password="p")], raising=False)
+    monkeypatch.setattr(m, "_db_path", lambda: str(tmp_path / "x.db"), raising=False)
+    monkeypatch.setattr(m, "_cookie_dir", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(m, "_ensure_dirs", lambda: None, raising=False)
+    ran = {}
+    monkeypatch.setattr(np, "run_sync", lambda config, log=None: ran.setdefault("ok", True))
+
+    m._run_now()
+
+    assert ran == {"ok": True}

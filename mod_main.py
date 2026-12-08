@@ -336,8 +336,8 @@ class ModuleMain(PluginModuleBase):
             if item["key"] not in self.SOURCE_DEPENDENCY_KEYS or self._is_dependency_installed(item["key"]):
                 continue
             P.logger.warning(f"[NaverPaper] {item['key']} missing; installing before run")
-            proc = subprocess.run([sys.executable, "-m", "pip", "install", item["spec"]], capture_output=True, text=True, timeout=900)
-            if proc.returncode != 0:
+            proc = self._run_install([sys.executable, "-m", "pip", "install", item["spec"]], 900)
+            if proc is None or proc.returncode != 0:
                 P.logger.error(f"[NaverPaper] pip install {item['spec']} failed: {(proc.stderr or proc.stdout or '')[-1000:]}")
                 continue
             installed.append(item["key"])
@@ -346,14 +346,23 @@ class ModuleMain(PluginModuleBase):
             importlib.invalidate_caches()
         if not self._is_dependency_installed("chromium"):
             P.logger.warning("[NaverPaper] Playwright Chromium missing; installing before run")
-            proc = subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"], capture_output=True, text=True, timeout=1800)
-            if proc.returncode != 0:
-                P.logger.error(f"[NaverPaper] playwright install chromium failed: {(proc.stderr or proc.stdout or '')[-1000:]}")
+            # NAS 부하가 크면 apt 단계만 30분 넘게 걸린다(12-08 실측 36분)
+            proc = self._run_install([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"], 3600)
+            if proc is None or proc.returncode != 0:
+                P.logger.error(f"[NaverPaper] playwright install chromium failed: {'' if proc is None else (proc.stderr or proc.stdout or '')[-1000:]}")
             else:
                 installed.append("chromium")
         if installed:
             P.logger.info(f"[NaverPaper] reinstalled: {', '.join(installed)}")
         return installed
+
+    def _run_install(self, command, timeout):
+        """설치 명령 실행. 제한 시간을 넘겨도 예외로 실행 전체를 죽이지 않는다(None 반환)."""
+        try:
+            return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            P.logger.error(f"[NaverPaper] install timed out after {timeout}s: {' '.join(command)}")
+            return None
 
     def _run_now(self):
         self._ensure_runtime_dependencies()

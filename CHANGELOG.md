@@ -2,6 +2,10 @@
 
 원본: https://gitlab.com/sukajds/ff_naverpaper (악휘라 & 스카J) — 0.0.4 기준 포크
 
+## 0.0.11
+
+- 자동 설치가 제한 시간을 넘겨도 실행을 멈추지 않음. Chromium 설치 제한 30분 → 60분(NAS 부하 시 실측 36분).
+
 ## 0.0.10
 
 - 실행 전에 playwright·Chromium 이 있는지 확인하고 없으면 스스로 다시 설치합니다. FFBootUp 이 FF 컨테이너를 새로 만들 때마다 컨테이너 안에 깐 패키지가 지워져 11-18 부터 매 실행이 `No module named 'playwright'` 로 실패하던 문제.
